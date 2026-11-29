@@ -20,6 +20,11 @@ def build_lexicon_from_tokens(token_lists):
                 lexicon[word] = len(lexicon)
     return lexicon
 
+#This function is to add words present in new documents (not a part of existing dataset) to the lexicon.
+def add_words_to_lexicon(tokens, lexicon):
+    for word in tokens:
+        if word not in lexicon:
+            lexicon[word] = len(lexicon)
 
 #Building the lexicon, taking a list of texts as input.
 #Each text is tokenized first, then the token lists are passed to build_lexicon_from_tokens.
