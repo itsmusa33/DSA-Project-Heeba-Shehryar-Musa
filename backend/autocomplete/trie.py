@@ -13,15 +13,26 @@ class Trie:
         #The root is an empty node that every word starts from.
         self.root = Node()
 
-    #Adding a word to the trie, one letter at a time.
+    #Offering a word to a node. 
+    #Adding it to the node's top list, sorting by count (highest first) and keeping only 5.
+    def _offer(self, node, count, word):
+        node.top.append((count, word))
+        node.top.sort(reverse=True)
+        node.top = node.top[:5]
+
+    #Adding a word with its popularity (count here) to the trie, one letter at a time.
     def insert(self,word,count = 0):
         current = self.root
+        #The root is the empty prefix, so every word is offered to it.
+        self._offer(current, count, word)
         #If this letter has no node yet under the current node, creating a new one for it.
         for letter in word:
             if letter not in current.children:
                 current.children[letter] = Node()
              #Moving into the child for this letter. This runs for every letter, whether the node was new or already there.
             current = current.children[letter]
+            #Every node on the path is a prefix of this word, so each one is offered the word.
+            self._offer(current, count, word)
         #After the last letter, marking this node as the end of a word. Without this the trie would not know which paths are words
         current.is_word = True
         current.count = count
@@ -46,6 +57,15 @@ class Trie:
             return False
         #The path exists, but it is only a word if is_word is True. For example "ho" is a path inside "horse" but not a word.
         return node.is_word
+
+    #Returning up to 5 suggestions for a prefix. 
+    #The best words are stored in advance, so nothing is walked or sorted here.
+    def suggest(self, prefix):
+        node = self.find_node(prefix)
+        if node is None:
+            return []
+        #top holds (count, word) pairs, so keeping only the words.
+        return [word for count, word in node.top]
 
     #Helper that collects every word below a node. 
     #It calls itself on each child, adding one letter each time.
