@@ -13,6 +13,7 @@ from tokenizer import tokenize
 from lexicon import build_lexicon_from_tokens, save_lexicon
 from forward_index import build_forward_index_from_tokens, save_forward_index
 from inverted_index import build_inverted_index, save_inverted_index
+from barrels import split_into_barrels, save_barrels, N_BARRELS
 
 REQUIRED_COLUMNS = ["app_id", "name", "short_description", "description"]
 
@@ -79,9 +80,14 @@ def main():
     inverted_index = build_inverted_index(forward_index)
     print("Inverted index: %d words (%.2fs)" % (len(inverted_index), time.time() - start))
 
+    start = time.time()
+    barrels = split_into_barrels(inverted_index, N_BARRELS)
+    print("Barrels: %d barrels (%.2fs)" % (len(barrels), time.time() - start))
+
     save_lexicon(lexicon, os.path.join(args.out, "lexicon.json"))
     save_forward_index(forward_index, os.path.join(args.out, "forward_index.json"))
     save_inverted_index(inverted_index, os.path.join(args.out, "inverted_index.json"))
+    save_barrels(barrels, os.path.join(args.out, "barrels"))
     print("Saved to", args.out + "/")
 
 

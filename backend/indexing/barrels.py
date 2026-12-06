@@ -6,6 +6,9 @@ import os
 import json
 #OrderedDict is the dict that remembers the order things were added or used.
 from collections import OrderedDict
+#bisect finds the position where a new entry belongs in an already sorted list.
+#So posting lists stay sorted by app id.
+import bisect
 
 N_BARRELS = 32
 #Maximum number of barrels kept in memory at once. One barrel is about 39 MB in RAM, so 8 barrels is about 320 MB.
@@ -115,3 +118,17 @@ def get_postings(word_id, folder):
     barrel = get_barrel(folder, barrel_number)
     #get returns the value if the key exists, and an empty list if it does not.
     return barrel.get(word_id, [])
+
+def add_to_barrel(barrel, app_id, doc_counts):
+    for word_id, counts in doc_counts.items():
+        if word_id not in barrel:
+            barrel[word_id] = []
+        entries = barrel[word_id]
+        #bisect_left finds the position where this app id belongs in the sorted list.
+        #Searching with [app_id] works because lists compare item by item, and each entry starts with its app id.
+        position = bisect.bisect_left(entries, [app_id])
+        #If an entry with this app id is already at that position, the game was added before, so skipping it.
+        if position < len(entries) and entries[position][0] == app_id:
+            continue
+        #Inserting the new entry at that position keeps the list sorted.
+        entries.insert(position, [app_id, counts[0], counts[1]])
