@@ -5,6 +5,10 @@
 STOPWORDS = {
     "the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with",
     "is", "it", "as", "at", "by", "from", "this", "that", "are", "was", "be",
+    "have", "has", "had", "his", "her", "its", "their", "you", "your", "they",
+    "we", "our", "all", "about", "also", "can", "will", "how", "more", "new",
+    "not", "but", "if", "so", "up", "out", "one", "which", "when", "what",
+    "who", "into", "than", "then", "there", "been", "were", "may", "other",
 }
 
 class Node:
