@@ -228,3 +228,4 @@ try_it.py
 data/test_out/
 data/sample_out_1000/
 data/sample_out_5000/
+data/embeddings/

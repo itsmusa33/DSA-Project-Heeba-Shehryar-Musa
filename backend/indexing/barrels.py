@@ -119,6 +119,27 @@ def get_postings(word_id, folder):
     #get returns the value if the key exists, and an empty list if it does not.
     return barrel.get(word_id, [])
 
+def get_postings_for_words(word_ids, folder):
+    """Retrieve postings lists for a list of word IDs from sharded index barrels."""
+    # Find the total number of barrels in the index directory
+    n_barrels = get_n_barrels(folder)
+    
+    # Initialize an empty dictionary to store {word_id: postings}
+    result = {}
+    
+    for word_id in word_ids:
+        # Determine which barrel holds this word ID using modulo hashing
+        barrel_number = word_id % n_barrels
+        
+        # Load the barrel (relies on LRU cache so shared barrels are only parsed once)
+        barrel = get_barrel(folder, barrel_number)
+        
+        # Fetch the postings list for the word ID, defaulting to an empty list if missing
+        result[word_id] = barrel.get(word_id, [])
+        
+    return result
+
+
 def add_to_barrel(barrel, app_id, doc_counts):
     for word_id, counts in doc_counts.items():
         if word_id not in barrel:
