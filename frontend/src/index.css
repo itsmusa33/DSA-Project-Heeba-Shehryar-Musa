@@ -1,0 +1,101 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  /* Semantic design tokens mapped to CSS custom properties */
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
+  --color-hairline: var(--hairline);
+  --color-hairline-strong: var(--hairline-strong);
+  --color-ink: var(--ink);
+  --color-ink-body: var(--ink-body);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-btn-bg: var(--btn-bg);
+  --color-btn-fg: var(--btn-fg);
+  --color-btn-hover: var(--btn-hover);
+  --color-rating-good: var(--rating-good);
+  --color-rating-mid: var(--rating-mid);
+  --color-rating-bad: var(--rating-bad);
+}
+
+:root {
+  color-scheme: light;
+  --canvas: #ffffff;
+  --surface: #f5f5f7;
+  --surface-hover: #ebebef;
+  --hairline: #e5e5e8;
+  --hairline-strong: #c7c7ce;
+  --ink: #111111;
+  --ink-body: #3a3a3f;
+  --ink-muted: #5e5e63;
+  --ink-faint: #86868c;
+  --btn-bg: #111111;
+  --btn-fg: #ffffff;
+  --btn-hover: #2c2c30;
+  --rating-good: #15803d;
+  --rating-mid: #b45309;
+  --rating-bad: #b91c1c;
+}
+
+.dark {
+  color-scheme: dark;
+  --canvas: #0b0b0d;
+  --surface: #141417;
+  --surface-hover: #1d1d22;
+  --hairline: #242429;
+  --hairline-strong: #3e3e46;
+  --ink: #f2f2f4;
+  --ink-body: #c0c0c7;
+  --ink-muted: #9a9aa1;
+  --ink-faint: #6c6c73;
+  --btn-bg: #f2f2f4;
+  --btn-fg: #0b0b0d;
+  --btn-hover: #ffffff;
+  --rating-good: #4ade80;
+  --rating-mid: #fbbf24;
+  --rating-bad: #f87171;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--canvas);
+    color: var(--ink);
+  }
+
+  :focus-visible {
+    outline: 1.5px solid var(--ink);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md bg-btn-bg px-3.5 py-2 text-xs font-medium text-btn-fg transition-colors hover:bg-btn-hover disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-hairline bg-transparent px-3 py-1.5 text-xs font-medium text-ink-muted transition-colors hover:border-hairline-strong hover:text-ink disabled:pointer-events-none disabled:opacity-40;
+  }
+
+  .input-field {
+    @apply w-full rounded-md border border-hairline bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-faint transition-colors focus:border-hairline-strong focus:outline-none;
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
