@@ -185,7 +185,7 @@ def add_to_barrel(barrel, app_id, doc_counts):
         entries.insert(position, [app_id, counts[0], counts[1]])
 
 #Sorts a new game's word counts ({word_id: [title_count, body_count]}) into one group per barrel: {barrel_number: {word_id: counts}}.
-def group_by_barrels(doc_counts, n_barrels):
+def group_by_barrel(doc_counts, n_barrels):
     #Group words by barrel so each affected barrel file is loaded, updated, and saved only once instead of reloading on every single word
     groups = {}
     for word_id, counts in doc_counts.items():
@@ -200,3 +200,21 @@ def group_by_barrels(doc_counts, n_barrels):
         groups[barrel_number][word_id] = counts
 
     return groups
+
+def add_document_to_barrels(app_id, doc_counts, folder):
+    # Read barrel count from meta.json (cached after first call) so the routing rule always matches the one used when the index was built.
+    n_barrels = get_n_barrels(folder)
+
+    # Group words by barrel so each affected barrel is loaded, updated, and saved only once.
+    groups = group_by_barrel(doc_counts, n_barrels)
+    for barrel_number, words_for_this_barrel in groups.items():
+        #Use load_barrel instead of get_barrel to read a fresh copy from disk.
+        #get_barrel returns the live cached dict read by active searches, so mutating it in place would corrupt mid-flight search results.
+        barrel = load_barrel(folder, barrel_number)
+        # Insert the game into each word's posting list in sorted app_id order
+        add_to_barrel(barrel, app_id, words_for_this_barrel)
+        # Atomically write the updated barrel to disk via temporary-file swap.
+        save_barrel(folder, barrel_number, barrel)
+        # Invalidate the cache AFTER saving so a concurrent search cannot
+        # re-cache the old file before the new one is written; the next search will cleanly load the updated barrel.
+        invalidate_barrel(folder, barrel_number)
