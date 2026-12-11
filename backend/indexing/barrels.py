@@ -41,6 +41,27 @@ def split_into_barrels(inverted_index, n_barrels):
     #Returning after the loop has finished, so every word is placed.
     return barrels
 
+#Saving one barrel to its own file, through a temporary file, so a search never reads a half-written file.
+#Used when a game is added, because rewriting all 32 barrels for one game would be far too slow.
+def save_barrel(folder, barrel_number, barrel):
+    #Creating the folder for the barrel files if it does not exist yet. 
+    #exist_ok=True stops it from crashing if the folder is already there.
+    os.makedirs(folder, exist_ok=True)
+
+    #Building the real path of this barrel's file, and a temporary path next to it (the same name with .tmp added).
+    #The temporary file must be in the same folder, because swapping files only works on the same drive
+    real_path = os.path.join(folder, f"barrel_{barrel_number}.json")
+    temp_path = f"{real_path}.tmp"
+
+    #Writing the whole barrel to the temporary file first. A search reading the real file is not affected while this happens.
+    #The with block closes the file when it ends, so everything is on disk before the swap below.
+    with open(temp_path, "w", encoding="utf-8") as f:
+        json.dump(barrel, f)
+
+    #Swapping the finished file in for the real one in a single step, so a search sees either the complete old barrel or the complete new one.
+    #os.replace overwrites an existing file on Windows too, which os.rename would not do.    
+    os.replace(temp_path,real_path)
+
 def save_barrels(barrels,folder):
     #Creating the folder for the barrel files if it does not exist yet. 
     #exist_ok=True stops it from crashing if the folder is already there.
@@ -109,6 +130,15 @@ def get_barrel(folder, barrel_number):
         _barrel_cache.popitem(last=False)
     return barrel
 
+#Removes a barrel from the cache, because its file just changed and the cached copy is out of date".
+def invalidate_barrel(folder, barrel_number):
+    #The key is a tuple of folder and barrel number, so barrels from different folders never get mixed up.
+    key = (folder, barrel_number)
+    #pop removes the key if it exists. 
+    # If not, it returns the second value (None) and does nothing so it's safe to call on every changed barrel.
+    #delete raises a KeyError if the barrel isn't cached. And most of the time it won't be as a barrel is only cached if a search has used it recently.
+    _barrel_cache.pop(key,None)
+
 def get_postings(word_id, folder):
     #Getting the barrel count (read from meta.json only once, then cached).
     n_barrels = get_n_barrels(folder)
@@ -153,3 +183,38 @@ def add_to_barrel(barrel, app_id, doc_counts):
             continue
         #Inserting the new entry at that position keeps the list sorted.
         entries.insert(position, [app_id, counts[0], counts[1]])
+
+#Sorts a new game's word counts ({word_id: [title_count, body_count]}) into one group per barrel: {barrel_number: {word_id: counts}}.
+def group_by_barrel(doc_counts, n_barrels):
+    #Group words by barrel so each affected barrel file is loaded, updated, and saved only once instead of reloading on every single word
+    groups = {}
+    for word_id, counts in doc_counts.items():
+        #Using the exact same modulo rule as split_into_barrels during index building.
+        #otherwise words get saved to a barrel where search never looks.
+        barrel_number = word_id % n_barrels
+        # Only create an entry when a barrel actually receives a word, so unused
+        # barrels do not appear in the returned dictionary and never get loaded.
+        if barrel_number not in groups:
+            groups[barrel_number] = {}
+
+        groups[barrel_number][word_id] = counts
+
+    return groups
+
+def add_document_to_barrels(app_id, doc_counts, folder):
+    # Read barrel count from meta.json (cached after first call) so the routing rule always matches the one used when the index was built.
+    n_barrels = get_n_barrels(folder)
+
+    # Group words by barrel so each affected barrel is loaded, updated, and saved only once.
+    groups = group_by_barrel(doc_counts, n_barrels)
+    for barrel_number, words_for_this_barrel in groups.items():
+        #Use load_barrel instead of get_barrel to read a fresh copy from disk.
+        #get_barrel returns the live cached dict read by active searches, so mutating it in place would corrupt mid-flight search results.
+        barrel = load_barrel(folder, barrel_number)
+        # Insert the game into each word's posting list in sorted app_id order
+        add_to_barrel(barrel, app_id, words_for_this_barrel)
+        # Atomically write the updated barrel to disk via temporary-file swap.
+        save_barrel(folder, barrel_number, barrel)
+        # Invalidate the cache AFTER saving so a concurrent search cannot
+        # re-cache the old file before the new one is written; the next search will cleanly load the updated barrel.
+        invalidate_barrel(folder, barrel_number)

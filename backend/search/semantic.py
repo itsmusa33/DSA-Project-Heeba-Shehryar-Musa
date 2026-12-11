@@ -2,6 +2,20 @@
 #That is finding words with a similar meaning using pre-trained GloVe word vectors.
 import numpy as np
 
+#Settings for query expansion. They are kept here so they can be tuned in one place.
+#Each neighbor is one more word to look up, and a cold barrel costs about 100 to 150 ms, so only a few neighbors are added.
+MAX_NEIGHBORS = 3
+#Cosine similarity runs from 0 to 1. In our test words, anything below about 0.7 was only loosely related.
+MIN_SIMILARITY = 0.7
+#A neighbor always weighs less than the word the user typed, so exact matches rank first.
+NEIGHBOR_WEIGHT = 0.5
+#A neighbor in fewer than 5 games adds almost nothing.
+MIN_DOC_FREQ = 5
+#A neighbor in more than 20% of the games matches too broadly to help.
+MAX_DOC_SHARE = 0.2
+#How many neighbors to ask for. More than MAX_NEIGHBORS, because the filters throw some away.
+POOL_SIZE = 20
+
 #Reading the GloVe file and keeping only the words that exist in the lexicon
 #As those are the only words a user can search.
 #Returns the list of kept words and a matrix with one row of 50 numbers per word (row i belongs to words[i]).
@@ -57,41 +71,37 @@ def similar_words(word, words, matrix, word_to_row, top_n=5):
         results.append((words[i], float(scores[i])))
     return results[:top_n]
 
+#Takes the word a user typed and returns [(word, weight), ...], with the typed word first at weight 1.0 and a few useful similar words after it.
+#Everything it needs is passed in, so it loads no files. The last three inputs are only needed for the document frequency filter.
 def expand(word, words, unit, word_to_row, stopwords=(), lexicon=None, doc_freq=None, n_games=None):
-    #Assigning weight 1 to the word user typed.
-    #Similar words are added after it with smaller weights.
-    result = [(word,1.0)]
-    #Asking for 20 neighbors and not just 3, because some will be thrown away by the filters below and enough must be left over.
-    #They come back as (neighbor, score) pairs, best score first.
-    neighbors = similar_words(word, words, unit, word_to_row, top_n=20)
+    #The typed word is always kept at full weight, even when GloVe has no vector for it.
+    result = [(word, 1.0)]
+    #Asking for a bigger pool than needed, because the filters below throw some neighbors away.
+    neighbors = similar_words(word, words, unit, word_to_row, top_n=POOL_SIZE)
     for neighbor, score in neighbors:
-        #The list already holds the typed word, so 4 items means the word plus 3 neighbors, and no more are needed.
-        if len(result) == 4:
+        #The list already holds the typed word, so the word plus MAX_NEIGHBORS neighbors means we are done.
+        if len(result) == MAX_NEIGHBORS + 1:
             break
-         #Skipping weak matches, scores run from 0 to 1, and below 0.7 the words are only loosely related.
-        if score < 0.7:
+        #Skipping weak matches.
+        if score < MIN_SIMILARITY:
             continue
-        #Skipping stopwords such as "the" or "of". They are in nearly every game, so adding them to a query would match almost everything.
+        #Skipping stopwords, which are in nearly every game.
         if neighbor in stopwords:
             continue
-        #Checking how many games contain this neighbor. 
-        #Words in fewer than 5 games add almost nothing.
-        #Words in more than 20% of games match too broadly to help.
+        #Skipping words found in too few or too many games.
         if doc_freq is not None:
             count = doc_freq.get(lexicon.get(neighbor), 0)
-            if count < 5 or count > 0.2 * n_games:
+            if count < MIN_DOC_FREQ or count > MAX_DOC_SHARE * n_games:
                 continue
-        #Halving the score, so a neighbor always weighs less than the word the user actually typed.
-        result.append((neighbor, score*0.5))
+        #Halving the score, so a neighbor weighs less than the typed word.
+        result.append((neighbor, score * NEIGHBOR_WEIGHT))
     return result
-    
 
-
-
-
-
-
-
-
-
-        
+#Loading everything semantic search needs, in one call. This is slow (seconds), so it must run once when the server starts and never per query.
+#Returns the words, the normalized matrix and the word -> row lookup, which are the inputs of expand and similar_words.
+def load_semantic_resources(path, lexicon):
+    words, matrix = load_embeddings(path, lexicon)
+    #Only the normalized matrix is kept. The original is dropped when this function returns, so it is not held in memory twice.
+    unit = normalize(matrix)
+    word_to_row = build_word_to_row(words)
+    return words, unit, word_to_row
