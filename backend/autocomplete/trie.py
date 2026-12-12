@@ -130,7 +130,3 @@ def build_trie(lexicon,doc_freq, stopwords = STOPWORDS):
     for word, word_id in lexicon.items():
         trie.insert(word, doc_freq.get(word_id,0), word in stopwords)
     return trie
-
-
-    
-    
