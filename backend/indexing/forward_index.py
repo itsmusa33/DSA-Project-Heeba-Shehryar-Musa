@@ -44,15 +44,17 @@ def build_forward_index_from_tokens(game_tokens, lexicon):
     return forward_index
 
 def build_forward_index(df,lexicon): #df(dataframe) is the table of games.
-    #Replacing missing short descriptions with an empty string so that joining it with the description does not produce NaN.
-    #This creates a cleaned copy of the column, so df itself is not changed.
+    #Replacing missing values with an empty string so that joining the texts below does not fail or produce NaN.
+    #This creates cleaned copies of the columns, so df itself is not changed.
+    names = df["name"].fillna("")
     short_descriptions = df["short_description"].fillna("")
+    descriptions = df["description"].fillna("")
 
     #Creating an empty dictionary forward index that will contain dictionaries of each document.
     forward_index = {}
 
     #Using zip to go through the columns side by side, so each pass of the loop gives values belonging to the same game.
-    for app_id, name, short, desc in zip(df["app_id"], df["name"], short_descriptions, df["description"]):
+    for app_id, name, short, desc in zip(df["app_id"], names, short_descriptions, descriptions):
         
         #Using the name of the game as the title
         title = name

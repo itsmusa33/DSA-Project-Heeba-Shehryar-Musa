@@ -32,16 +32,16 @@ def build_lexicon(texts):
     token_lists = [tokenize(text) for text in texts]
     return build_lexicon_from_tokens(token_lists)
 
+#Saving the lexicon through a temporary file, so a crash in the middle of writing can never corrupt lexicon.json.
 def save_lexicon(lexicon, path):
-    #Getting only the folder part from the part for os.makedirs function to make the folder.
     folder = os.path.dirname(path)
-    #Checking if the path contains the folder or not as the program will crash if no folder exists.
     if folder:
         os.makedirs(folder, exist_ok=True)
-    #Opening the file for writing purposes and naming it f.
-    with open(path, "w", encoding="utf-8") as f:
-        #Writing the dictionary/lexicon as json text in file.
+    temp_path = path + ".tmp"
+    with open(temp_path, "w", encoding="utf-8") as f:
         json.dump(lexicon, f)
+    #Swapping the finished file in all at once. os.replace overwrites the old file on Windows too.
+    os.replace(temp_path, path)
 
 #Loading the lexicon for reading purposes.
 def load_lexicon(path):
