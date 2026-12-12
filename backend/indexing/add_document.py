@@ -10,6 +10,7 @@ from tokenizer import tokenize
 from lexicon import add_words_to_lexicon, save_lexicon
 from forward_index import count_tokens
 from barrels import add_document_to_barrels
+from metadata import record_from_values, save_metadata, append_description, METADATA_FILE
 
 #Largest file accepted from a user, so an upload cannot freeze the server (1 MB).
 MAX_FILE_BYTES = 1_000_000
@@ -22,7 +23,7 @@ class IndexState:
     # Holds the live in-memory index structures and the root index directory path
     # needed to update the search index when adding a new document.
     # stopwords is the set of very common words, passed in by whoever starts the server, so this file does not import from the autocomplete folder.
-    def __init__(self, lexicon, doc_freq, known_ids, metadata, trie, index_dir, stopwords=()):
+    def __init__(self, lexicon, doc_freq, known_ids, metadata, trie, index_dir, stopwords=(),desc_offsets=None):
         self.lexicon = lexicon
         self.doc_freq = doc_freq
         self.known_ids = known_ids
@@ -30,6 +31,7 @@ class IndexState:
         self.trie = trie
         self.index_dir = index_dir
         self.stopwords = stopwords
+        self.desc_offsets = desc_offsets
 
 #Reading a file's text safely: rejecting files that are too big or not valid UTF-8, with a clear message.
 def _read_text_file(path):
@@ -113,18 +115,19 @@ def prepare_document(record, lexicon, known_ids):
     doc_counts = count_tokens(title_tokens, body_tokens, lexicon)
     return app_id, doc_counts
 
-#Defaults for a game added by a user, who has no review data.
-#A review count of 0 gives no popularity boost, and the median ratio (81.5) avoids a penalty for having no reviews.
-def make_default_metadata(record):
-    return {
-        "name": record["title"],
-        "short_description": record["body"][:300],
-        "release_date": date.today().isoformat(),
-        "review_count": 0,
-        "positive_ratio": 81.5,
-        "recommendations": 0,
-        "user_added": True,
-    }
+#Building the metadata record of a game added by a user, using the metadata file's own builder so the fields match the 50,000 original games.
+#A user has no review data, so review_count is 0 (no popularity boost) and positive_ratio is the dataset median (0.815), which avoids a penalty.
+#The release date is today, and is_custom marks the game as added by a user. The body becomes the description, and the short one is cut from it.
+def make_default_metadata(app_id, record):
+    return record_from_values(
+        app_id=app_id,
+        name=record["title"],
+        description=record["body"],
+        release_date=date.today().isoformat(),
+        review_count=0,
+        positive_ratio=0.815,
+        is_custom=True,
+    )
 
 # Validates a single record and adds it to the lexicon, barrels, document frequency, metadata and trie so it becomes searchable.
 # state is an IndexState holding live in-memory structures and index_dir; record is a dict with title, body, and optional app_id.
@@ -164,8 +167,12 @@ def add_document(state, record):
         save_document_frequency(state.doc_freq, os.path.join(state.index_dir, "document_frequency.json"))
 
         # The metadata record goes in last, so a game only shows up in results once everything else has been saved.
-        # TODO: also save the metadata to its file once the teammate's save_metadata exists, or a restart forgets this game.
-        state.metadata[app_id] = make_default_metadata(record)
+        # The description goes to disk first, then the metadata record. Metadata is saved last, so a game only appears in results once everything else is saved.
+        meta_record, raw_description = make_default_metadata(app_id, record)
+        if state.desc_offsets is not None:
+            append_description(state.index_dir, app_id, raw_description, state.desc_offsets)
+        state.metadata[app_id] = meta_record
+        save_metadata(state.metadata, os.path.join(state.index_dir, METADATA_FILE))
 
         # Only new words go into the trie. Inserting an existing word again would list it twice.
         if state.trie is not None:

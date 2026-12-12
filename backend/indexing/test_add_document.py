@@ -7,7 +7,8 @@ from lexicon import build_lexicon_from_tokens, save_lexicon
 from forward_index import build_forward_index_from_tokens
 from inverted_index import build_inverted_index
 from barrels import split_into_barrels, save_barrels, get_postings
-from add_document import IndexState, add_document
+from add_document import IndexState, add_document, add_from_form, add_from_json, add_from_text
+from metadata import load_metadata
 
 GAMES = {1: ("Zombie Farm", "grow a zombie crop"),
          2: ("Space Race", "race in space"),
@@ -72,9 +73,28 @@ def test_document_frequency_and_known_ids(tmp_path):
     add_document(state, {"title": "Farm Two", "body": "farm"})
     assert state.doc_freq[farm] == 1
     assert 4 in state.known_ids
-    assert state.metadata[4]["user_added"] is True
+    assert state.metadata[4]["is_custom"] is True
 
 def test_duplicate_rejected(tmp_path):
     state = make_state(tmp_path)
     with pytest.raises(ValueError, match="already exists"):
         add_document(state, {"title": "Zombie Farm", "body": "x", "app_id": 1})
+
+def test_adapters(tmp_path):
+    state = make_state(tmp_path)
+    txt = tmp_path / "g.txt"
+    txt.write_text("Dragon Quest\nfight a dragon", encoding="utf-8")
+    assert add_from_text(state, str(txt)) == 4
+    js = tmp_path / "g.json"
+    js.write_text('[{"name": "Pirate Bay", "description": "sail a ship"}, {"name": "!!!"}]', encoding="utf-8")
+    added, rejected = add_from_json(state, str(js))
+    assert added == [5] and len(rejected) == 1
+    assert add_from_form(state, "Cave Escape", "find the exit") == 6
+
+def test_metadata_saved_to_disk(tmp_path):
+    state = make_state(tmp_path)
+    add_document(state, {"title": "Zombie Farm", "body": "zombie farm sequel"})
+    saved = load_metadata(str(tmp_path))
+    assert saved[4]["name"] == "Zombie Farm"
+    assert saved[4]["is_custom"] is True
+    assert saved[4]["positive_ratio"] == 0.815
