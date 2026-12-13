@@ -1,9 +1,29 @@
 #This file ranks search results by relevance using TF-IDF, a title boost,
 #semantic neighbor weighting, and the five Steam metadata fields.
+#
+#How a query is answered:
+#1) Each word in the query becomes a small group: the typed word (weight 1.0)
+#   plus its similar GloVe words (lower weight) when semantic search is on.
+#2) Inside each group we take the UNION (OR): a game matches the group if it
+#   contains the typed word OR any of its semantic neighbors.
+#3) Across query words we take the INTERSECTION (AND): a game must match every
+#   query word's group (so "zombie survival" matches (zombie OR undead) AND (survival OR survive)).
+#4) Every matching game gets a text score (TF-IDF with title weight) boosted by
+#   its five metadata signals: positive_ratio, review_count, recommendations,
+#   peak_ccu, and release_date.
 
 import math
+import os
+import sys
 from datetime import date
 
+#Adding backend/indexing so this file can reuse get_query_words from search.py.
+_here = os.path.dirname(os.path.abspath(__file__))
+_indexing_dir = os.path.join(_here, "..", "indexing")
+if _indexing_dir not in sys.path:
+    sys.path.append(_indexing_dir)
+
+from search import get_query_words
 from semantic import expand
 
 
@@ -193,3 +213,95 @@ def sort_results(results, metadata, sort_by="relevance"):
         )
     #Default: highest relevance score first, breaking ties by app_id for deterministic order.
     return sorted(results, key=lambda r: (r["score"], -r["app_id"]), reverse=True)
+
+
+#Main ranking function.
+#Takes a user query, SearchEngine, metadata dict (app_id -> dict), and optional semantic resources.
+#Returns a ranked list of result dictionaries ready for the FastAPI endpoint.
+def rank_query(
+    query,
+    engine,
+    metadata,
+    semantic_resources=None,
+    stopwords=(),
+    mode="hybrid",
+    sort_by="relevance",
+    today=None,
+):
+    query_words = get_query_words(query)
+    if not query_words:
+        return []
+
+    #Use metadata size as total_games (fall back to 1 if metadata is empty).
+    total_games = max(len(metadata), 1)
+
+    #Step 1: Expand each query word into a group of [(word, weight), ...].
+    groups = build_query_groups(
+        query_words,
+        engine,
+        total_games,
+        semantic_resources=semantic_resources,
+        stopwords=stopwords,
+        mode=mode,
+    )
+
+    #Step 2: Score each group (OR inside each group).
+    group_results = []
+    for group in groups:
+        hits = _score_group(group, engine, total_games)
+        #If any query word's group matches zero games, the AND result is empty.
+        if not hits:
+            return []
+        group_results.append(hits)
+
+    #Step 3: Intersect across groups (AND), starting from the smallest group for speed.
+    group_results.sort(key=len)
+    common_ids = set(group_results[0].keys())
+    for hits in group_results[1:]:
+        common_ids &= hits.keys()
+        if not common_ids:
+            return []
+
+    #Step 4: Combine text score across all groups and apply the five-signal metadata boost.
+    ranked = []
+    for app_id in common_ids:
+        text_score = 0.0
+        title_matches = 0
+        body_matches = 0
+        matched_terms = []
+        has_exact = False
+        has_semantic = False
+
+        for hits in group_results:
+            entry = hits[app_id]
+            text_score += entry["score"]
+            title_matches += entry["title_matches"]
+            body_matches += entry["body_matches"]
+            has_exact = has_exact or entry["has_exact"]
+            has_semantic = has_semantic or entry["has_semantic"]
+            for term in entry["matched_terms"]:
+                if term not in matched_terms:
+                    matched_terms.append(term)
+
+        meta_score = compute_metadata_score(metadata.get(app_id), today=today)
+        final_score = text_score * (1.0 + METADATA_BOOST * meta_score)
+
+        if has_exact and has_semantic:
+            match_type = "exact_and_semantic"
+        elif has_exact:
+            match_type = "exact"
+        else:
+            match_type = "semantic"
+
+        ranked.append({
+            "app_id": app_id,
+            "score": round(final_score, 4),
+            "text_score": round(text_score, 4),
+            "metadata_score": round(meta_score, 4),
+            "title_matches": title_matches,
+            "body_matches": body_matches,
+            "matched_terms": matched_terms,
+            "match_type": match_type,
+        })
+
+    return sort_results(ranked, metadata, sort_by=sort_by)
