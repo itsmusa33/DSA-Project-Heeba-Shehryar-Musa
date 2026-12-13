@@ -1,8 +1,10 @@
 #This file ranks search results by relevance using TF-IDF, a title boost,
-#and the five Steam metadata fields.
+#semantic neighbor weighting, and the five Steam metadata fields.
 
 import math
 from datetime import date
+
+from semantic import expand
 
 
 #--- Tunable ranking weights (kept at the top so they are easy to adjust) ---
@@ -91,3 +93,29 @@ def compute_metadata_score(game_meta, today=None):
         + W_PEAK_CCU * ccu
         + W_RECENCY * recency
     )
+
+
+#Builds one expansion group per query word: [(word, weight), ...].
+#When mode is "keyword" or semantic_resources is None, each group only has the typed word at weight 1.0.
+def build_query_groups(query_words, engine, total_games, semantic_resources=None, stopwords=(), mode="hybrid"):
+    groups = []
+    use_semantic = (mode != "keyword") and (semantic_resources is not None)
+
+    for word in query_words:
+        if use_semantic:
+            words_list, unit_matrix, word_to_row = semantic_resources
+            group = expand(
+                word,
+                words_list,
+                unit_matrix,
+                word_to_row,
+                stopwords=stopwords,
+                lexicon=engine.lexicon,
+                doc_freq=engine.document_frequency,
+                n_games=total_games,
+            )
+        else:
+            group = [(word, 1.0)]
+        groups.append(group)
+
+    return groups
