@@ -119,3 +119,77 @@ def build_query_groups(query_words, engine, total_games, semantic_resources=None
         groups.append(group)
 
     return groups
+
+
+#Scores all games that match ANY word in a single group (OR inside the group).
+#Returns a dict: app_id -> {score, title_matches, body_matches, matched_terms, has_exact, has_semantic}.
+def _score_group(group, engine, total_games):
+    group_hits = {}
+
+    for idx, (term, weight) in enumerate(group):
+        word_id = engine.lexicon.get(term)
+        if word_id is None:
+            continue
+
+        df = engine.document_frequency.get(word_id, 0)
+        idf = compute_idf(df, total_games)
+        postings = engine.get_postings(word_id)
+        is_exact = (idx == 0)
+
+        for app_id, title_count, body_count in postings:
+            tf = compute_tf(title_count, body_count)
+            term_score = tf * idf * weight
+
+            if app_id not in group_hits:
+                group_hits[app_id] = {
+                    "score": term_score,
+                    "title_matches": title_count,
+                    "body_matches": body_count,
+                    "matched_terms": [term],
+                    "has_exact": is_exact,
+                    "has_semantic": not is_exact,
+                }
+            else:
+                entry = group_hits[app_id]
+                #Inside one word group, keep the best score (exact word beats a weaker neighbor)
+                #and record which terms matched.
+                if term_score > entry["score"]:
+                    entry["score"] = term_score
+                entry["title_matches"] += title_count
+                entry["body_matches"] += body_count
+                if term not in entry["matched_terms"]:
+                    entry["matched_terms"].append(term)
+                entry["has_exact"] = entry["has_exact"] or is_exact
+                entry["has_semantic"] = entry["has_semantic"] or (not is_exact)
+
+    return group_hits
+
+
+#Sorts ranked results by relevance (default) or by one of the Steam metadata fields.
+def sort_results(results, metadata, sort_by="relevance"):
+    if sort_by == "release_date":
+        return sorted(
+            results,
+            key=lambda r: (metadata.get(r["app_id"], {}).get("release_date") or "", r["score"]),
+            reverse=True,
+        )
+    if sort_by == "positive_ratio":
+        return sorted(
+            results,
+            key=lambda r: (float(metadata.get(r["app_id"], {}).get("positive_ratio") or 0.0), r["score"]),
+            reverse=True,
+        )
+    if sort_by == "review_count":
+        return sorted(
+            results,
+            key=lambda r: (int(metadata.get(r["app_id"], {}).get("review_count") or 0), r["score"]),
+            reverse=True,
+        )
+    if sort_by == "peak_ccu":
+        return sorted(
+            results,
+            key=lambda r: (int(metadata.get(r["app_id"], {}).get("peak_ccu") or 0), r["score"]),
+            reverse=True,
+        )
+    #Default: highest relevance score first, breaking ties by app_id for deterministic order.
+    return sorted(results, key=lambda r: (r["score"], -r["app_id"]), reverse=True)
