@@ -16,7 +16,9 @@ from backend.api.engine import SearchService
 
 #Paths relative to the repository root.
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-DEFAULT_CSV = os.path.join(_REPO_ROOT, "data", "sample", "sample_1000.csv")
+_CSV_50K = os.path.join(_REPO_ROOT, "data", "sample", "games_top50k.csv.gz")
+_CSV_1K = os.path.join(_REPO_ROOT, "data", "sample", "sample_1000.csv")
+DEFAULT_CSV = _CSV_50K if os.path.exists(_CSV_50K) else _CSV_1K
 
 INDEX_DIR = os.getenv("DSA_INDEX_DIR", os.path.join(_REPO_ROOT, "data", "index"))
 CSV_PATH = os.getenv("DSA_CSV_PATH", DEFAULT_CSV)
@@ -142,6 +144,11 @@ def api_select_dataset(body: SelectDatasetBody):
         return _get_service().select_dataset(body.dataset_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+    except MemoryError:
+        raise HTTPException(
+            status_code=503,
+            detail="Insufficient memory to load this dataset on the current server.",
+        )
 
 
 #==================== NON-BLOCKING ADD GAME ENDPOINTS ====================

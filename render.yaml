@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: steamindex-dsa-search
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt && cd frontend && npm ci && npm run build && cd .. && python -m backend.api.engine
+    startCommand: uvicorn backend.api.app:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /api/health
+    envVars:
+      - key: DSA_CSV_PATH
+        value: data/sample/games_top50k.csv.gz
+      - key: DSA_INDEX_DIR
+        value: data/index
+      - key: DSA_N_BARRELS
+        value: "128"
+      - key: DSA_MAX_CACHED_BARRELS
+        value: "2"
+      - key: DSA_TRIE_MIN_DF
+        value: "5"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
+      - key: PYTHONUNBUFFERED
+        value: "1"
